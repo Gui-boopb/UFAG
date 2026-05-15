@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>UFAG | ConectaEstudos Nuvem</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap');
+        body { font-family: 'Inter', sans-serif; background: #f0f2f5; overflow: hidden; margin: 0; }
+        .ufag-gradient { background: linear-gradient(135deg, #001e3d 0%, #004085 100%); }
+        .conecta-gradient { background: linear-gradient(135deg, #10b981 0%, #059669 100%); }
+        .custom-scrollbar::-webkit-scrollbar { width: 6px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
+        @keyframes slideUp { from { opacity: 0; transform: translateY(15px); } to { opacity: 1; transform: translateY(0); } }
+        .animate-slide-up { animation: slideUp 0.4s ease-out forwards; }
+    </style>
+</head>
+<body class="antialiased">
+
+    <div id="loading-screen" class="fixed inset-0 bg-slate-900 z-[1000] flex flex-col items-center justify-center text-white">
+        <i class="fas fa-circle-notch fa-spin text-4xl text-emerald-500 mb-4"></i>
+        <p class="font-bold">Conectando ao Supabase (Nuvem)...</p>
+        <p class="text-xs text-slate-400 mt-2">Buscando dados em uccysnxuyzwnnhwjmpkj.supabase.co</p>
+    </div>
+
+    <div id="toast" class="fixed top-6 right-6 z-[999] transition-all duration-500 transform translate-x-[150%]">
+        <div id="toast-bg" class="bg-slate-800 text-white shadow-2xl rounded-xl border-l-4 border-emerald-500 p-4 flex items-center gap-4 min-w-[300px]">
+            <i id="toast-icon" class="fas fa-check-circle text-emerald-400"></i>
+            <p id="toast-msg" class="text-sm font-bold"></p>
+        </div>
+    </div>
+
+    <div id="login-screen" class="hidden h-screen w-screen items-center justify-center bg-slate-100 p-4 absolute inset-0 z-50">
+        <div class="flex w-full max-w-4xl h-[500px] bg-white rounded-3xl shadow-2xl overflow-hidden animate-slide-up">
+            <div class="w-1/2 p-12 flex flex-col justify-center relative">
+                <h2 class="text-3xl font-bold mb-2">Login Integrado</h2>
+                <p class="text-slate-500 mb-6 text-sm">Use admin@ufag.br (senha: 123) para acesso da Reitoria.</p>
+                <form id="login-form" class="space-y-4" onsubmit="fazerLogin(event)">
+                    <input type="email" id="login-email" class="w-full p-4 bg-slate-50 border rounded-xl" placeholder="E-mail" required>
+                    <input type="password" id="login-senha" class="w-full p-4 bg-slate-50 border rounded-xl" placeholder="Senha" required>
+                    <button type="submit" class="w-full ufag-gradient text-white font-bold py-4 rounded-xl hover:opacity-90 transition">ENTRAR</button>
+                </form>
+            </div>
+            <div class="w-1/2 ufag-gradient p-12 flex flex-col justify-center items-center text-white text-center">
+                <h1 class="text-5xl font-black mb-2">UFAG</h1>
+                <p class="font-light tracking-widest uppercase">Sistema Conectado</p>
+                <div class="mt-8 px-4 py-2 bg-white/10 rounded-full text-sm">
+                    <i class="fas fa-cloud text-emerald-400 mr-2"></i> Nuvem Supabase Ativa
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="app-root" class="flex h-screen w-screen hidden">
+        <aside class="w-72 ufag-gradient text-white flex flex-col z-20 shadow-xl">
+            <div class="p-6 border-b border-white/10">
+                <h2 class="font-black text-xl">UFAG NUVEM</h2>
+            </div>
+            <nav id="sidebar-menu" class="p-4 space-y-2 flex-1 overflow-y-auto custom-scrollbar"></nav>
+            <div class="p-4 border-t border-white/10">
+                <button onclick="logout()" class="w-full py-3 bg-red-500/20 text-red-100 rounded-xl hover:bg-red-500/40 transition">
+                    <i class="fas fa-sign-out-alt mr-2"></i> Sair do Sistema
+                </button>
+            </div>
+        </aside>
+
+        <main class="flex-1 flex flex-col bg-[#f0f2f5]">
+            <header class="h-20 bg-white border-b px-8 flex items-center justify-between shadow-sm z-10">
+                <h2 id="view-title" class="text-xl font-bold text-slate-800">Painel</h2>
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-full bg-slate-200 flex items-center justify-center text-slate-600">
+                        <i class="fas fa-user"></i>
+                    </div>
+                    <p id="user-name" class="font-bold text-slate-700"></p>
+                </div>
+            </header>
+            <div id="main-content" class="flex-1 overflow-y-auto p-8 custom-scrollbar">
+                </div>
+        </main>
+    </div>
+
+    <script>
+        /* =======================================================================
+           1. CONFIGURAÇÃO SUPABASE (Suas credenciais exatas)
+        ======================================================================= */
+        const supabaseUrl = 'https://uccysnxuyzwnnhwjmpkj.supabase.co'; 
+        const supabaseKey = 'sb_publishable_rzoEiMg2Kr6SMkOrJgB6pw_XIQbcMUF';
+        const supabase = window.supabase.createClient(supabaseUrl, supabaseKey);
+
+        /* =======================================================================
+           2. ESTADO DO SISTEMA
+        ======================================================================= */
+        let db = { professores: [], alunos: [], disciplinas: [], matriculas: [] };
+        let sessaoAtual = null;
+
+        /* =======================================================================
+           3. INICIALIZAÇÃO E BANCO DE DADOS
+        ======================================================================= */
+        // Baixa tudo da nuvem quando a página abre
+        async function loadDB() {
+            try {
+                // Requisições paralelas para ficar mais rápido
+                const [resProf, resAlunos, resDisc, resMat] = await Promise.all([
+                    supabase.from('professores').select('*'),
+                    supabase.from('alunos').select('*'),
+                    supabase.from('disciplinas').select('*'),
+                    supabase.from('matriculas').select('*')
+                ]);
+
+                // Se alguma tabela não existir (erro), avisamos no console
+                if(resProf.error) console.warn("Tabela professores vazia ou não criada.", resProf.error);
+                else db.professores = resProf.data;
+
+                if(resAlunos.error) console.warn("Tabela alunos vazia ou não criada.", resAlunos.error);
+                else db.alunos = resAlunos.data;
+
+                if(!resDisc.error) db.disciplinas = resDisc.data;
+                if(!resMat.error) db.matriculas = resMat.data;
+
+                // Libera a interface para o usuário
+                document.getElementById('loading-screen').classList.add('hidden');
+                document.getElementById('login-screen').classList.replace('hidden', 'flex');
+            } catch (error) {
+                alert("Erro grave ao conectar no Supabase. Verifique sua conexão.");
+                console.error(error);
+            }
+        }
+
+        // Sistema de avisos visuais
+        function notify(msg, tipo = 'sucesso') {
+            const t = document.getElementById('toast');
+            const icon = document.getElementById('toast-icon');
+            
+            document.getElementById('toast-msg').innerText = msg;
+            
+            if(tipo === 'erro') {
+                icon.className = 'fas fa-exclamation-circle text-red-400';
+                document.getElementById('toast-bg').classList.replace('border-emerald-500', 'border-red-500');
+            } else {
+                icon.className = 'fas fa-check-circle text-emerald-400';
+                document.getElementById('toast-bg').classList.replace('border-red-500', 'border-emerald-500');
+            }
+
+            t.style.transform = "translateX(0)";
+            setTimeout(() => t.style.transform = "translateX(150%)", 3000);
+        }
+
+        /* =======================================================================
+           4. AUTENTICAÇÃO E NAVEGAÇÃO
+        ======================================================================= */
+        function fazerLogin(e) {
+            e.preventDefault();
+            const email = document.getElementById('login-email').value;
+            const senha = document.getElementById('login-senha').value;
+            
+            // Login fixo da Reitoria
+            if(email === 'admin@ufag.br' && senha === '123') {
+                sessaoAtual = { id: 'admin', nome: 'Reitoria UFAG', role: 'ADMIN' };
+            } 
+            // Procura nos dados que vieram do Supabase
+            else {
+                const prof = db.professores.find(p => p.email === email && p.senha === senha);
+                if(prof) sessaoAtual = { ...prof, role: 'PROFESSOR' };
+                
+                const aluno = db.alunos.find(a => a.email === email && a.senha === senha);
+                if(aluno) sessaoAtual = { ...aluno, role: 'ALUNO' };
+            }
+
+            if(sessaoAtual) {
+                document.getElementById('login-screen').classList.replace('flex', 'hidden');
+                document.getElementById('app-root').classList.remove('hidden');
+                document.getElementById('user-name').innerText = sessaoAtual.nome;
+                notify("Login realizado com sucesso!");
+                renderMenu();
+            } else { 
+                notify("E-mail ou senha incorretos!", "erro"); 
+            }
+        }
+
+        function logout() {
+            sessaoAtual = null;
+            document.getElementById('app-root').classList.add('hidden');
+            document.getElementById('login-screen').classList.replace('hidden', 'flex');
+            document.getElementById('login-form').reset();
+        }
+
+        function renderMenu() {
+            const menu = document.getElementById('sidebar-menu');
+            
+            if(sessaoAtual.role === 'ADMIN') {
+                menu.innerHTML = `
+                    <button onclick="carregarTela('sec_professores', 'Gestão de Professores')" class="w-full text-left p-3 hover:bg-white/10 rounded flex items-center gap-3"><i class="fas fa-chalkboard-teacher w-5"></i> Professores</button>
+                    <button onclick="carregarTela('sec_alunos', 'Gestão de Alunos')" class="w-full text-left p-3 hover:bg-white/10 rounded flex items-center gap-3"><i class="fas fa-user-graduate w-5"></i> Alunos</button>
+                `;
+                carregarTela('sec_professores', 'Gestão de Professores');
+            } else {
+                menu.innerHTML = `<p class="p-4 text-sm text-slate-300">Menu específico do ${sessaoAtual.role} em construção...</p>`;
+                document.getElementById('main-content').innerHTML = `<h2 class="text-2xl text-slate-400 font-light mt-10 text-center">Bem-vindo, ${sessaoAtual.nome}.</h2>`;
+                document.getElementById('view-title').innerText = "Início";
+            }
+        }
+
+        /* =======================================================================
+           5. TELAS DO ADMIN E AÇÕES NA NUVEM (CRUD)
+        ======================================================================= */
+        function carregarTela(view, titulo) {
+            document.getElementById('view-title').innerText = titulo;
+            const content = document.getElementById('main-content');
+
+            if(view === 'sec_professores') {
+                let trs = db.professores.map(p => `
+                    <tr class="hover:bg-slate-50 border-b">
+                        <td class="p-4 font-medium">${p.nome}</td>
+                        <td class="p-4 text-slate-500">${p.email}</td>
+                        <td class="p-4 text-right">
+                            <button onclick="acoes.excluirProfessor('${p.id}')" class="text-red-500 hover:text-red-700 font-bold text-sm"><i class="fas fa-trash"></i> Excluir</button>
+                        </td>
+                    </tr>
+                `).join('');
+                
+                if(db.professores.length === 0) trs = `<tr><td colspan="3" class="p-8 text-center text-slate-400">Nenhum professor cadastrado no Supabase ainda.</td></tr>`;
+
+                content.innerHTML = `
+                    <div class="bg-white p-6 rounded-xl shadow-sm mb-6 border border-slate-100">
+                        <h3 class="font-bold text-slate-700 mb-4">Cadastrar Novo Professor na Nuvem</h3>
+                        <div class="flex gap-4">
+                            <input id="p-nome" class="flex-1 p-3 bg-slate-50 border border-slate-200 rounded-lg outline-none focus:border-blue-500" placeholder="Nome Completo">
+                            <input id="p-email" type="email" class="flex-1 p-3 bg-slate-50 border border-slate-200 rounded-lg outline-none focus:border-blue-500" placeholder="E-mail de Acesso">
+                            <input id="p-senha" type="password" class="w-32 p-3 bg-slate-50 border border-slate-200 rounded-lg outline-none focus:border-blue-500" placeholder="Senha" value="123">
+                            <button onclick="acoes.addProfessor()" class="bg-blue-600 hover:bg-blue-700 text-white px-6 py-3 rounded-lg font-bold transition shadow-md whitespace-nowrap"><i class="fas fa-cloud-upload-alt mr-2"></i> Salvar</button>
+                        </div>
+                    </div>
+                    <div class="bg-white rounded-xl shadow-sm border border-slate-100 overflow-hidden">
+                        <table class="w-full text-left text-sm">
+                            <thead class="bg-slate-50 text-slate-500"><tr><th class="p-4">Nome</th><th class="p-4">E-mail</th><th class="p-4 text-right">Ação</th></tr></thead>
+                            <tbody>${trs}</tbody>
+                        </table>
+                    </div>
+                `;
+            }
+            else if(view === 'sec_alunos') {
+                let trs = db.alunos.map(a => `
+                    <tr class="hover:bg-slate-50 border-b">
+                        <td class="p-4 font-medium">${a.nome}</td>
+                        <td class="p-4 text-slate-500">${a.email}</td>
+                        <td class="p-4 text-slate-500 font-mono">${a.matricula}</td>
+                        <td class="p-4 text-right">
+                            <button onclick="acoes.excluirAluno('${a.id}')" class="text-red-500 hover:text-red-700 font-bold text-sm"><i class="fas fa-trash"></i> Excluir</button>
+                        </td>
+                    </tr>
+                `).join('');
+                
+                if(db.alunos.length === 0) trs = `<tr><td colspan="4" class="p-8 text-center text-slate-400">Nenhum aluno cadastrado no Supabase ainda.</td></tr>`;
+
+                content.innerHTML = `
+                    <div class="bg-white p-6 rounded-xl shadow-sm mb-6 border border-slate-100">
+                        <h3 class="font-bold text-slate-700 mb-4">Cadastrar Novo Aluno na Nuvem</h3>
+                        <div class="flex gap-4">
+                            <input id="a-nome" class="flex-1 p-3 bg-slate-50 border border-slate-200 rounded-lg outline-none focus:border-emerald-500" placeholder="Nome Completo">
+                            <input id="a-email" type="email" class="flex-1 p-3 bg-slate-50 border border-slate-200 rounded-lg outline-none focus:border-emerald-500" placeholder="E-mail de Acesso">
+                            <button onclick="acoes.addAluno()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-6 py-3 rounded-lg font-bold transition shadow-md whitespace-nowrap"><i class="fas fa-cloud-upload-alt mr-2"></i> Salvar</button>
+                        </div>
+                    </div>
+                    <div class="bg-white rounded-xl shadow-sm border border-slate-100 overflow-hidden">
+                        <table class="w-full text-left text-sm">
+                            <thead class="bg-slate-50 text-slate-500"><tr><th class="p-4">Nome</th><th class="p-4">E-mail</th><th class="p-4">Matrícula gerada</th><th class="p-4 text-right">Ação</th></tr></thead>
+                            <tbody>${trs}</tbody>
+                        </table>
+                    </div>
+                `;
+            }
+        }
+
+        const acoes = {
+            async addProfessor() {
+                const nome = document.getElementById('p-nome').value;
+                const email = document.getElementById('p-email').value;
+                const senha = document.getElementById('p-senha').value;
+                
+                if(!nome || !email) { notify("Preencha nome e e-mail", "erro"); return; }
+                
+                // INSERT no Supabase
+                const { data, error } = await supabase.from('professores').insert([{ nome, email, senha }]).select();
+                
+                if(error) { notify("Erro ao salvar. RLS desativado no Supabase?", "erro"); console.error(error); return; }
+                
+                db.professores.push(data[0]); 
+                carregarTela('sec_professores', 'Gestão de Professores');
+                notify("Professor salvo na nuvem!");
+            },
+            
+            async excluirProfessor(id) {
+                if(!confirm("Tem certeza que deseja excluir da nuvem?")) return;
+                // DELETE no Supabase
+                const { error } = await supabase.from('professores').delete().eq('id', id);
+                
+                if(error) { notify("Erro ao excluir", "erro"); return; }
+                
+                db.professores = db.professores.filter(p => p.id !== id);
+                carregarTela('sec_professores', 'Gestão de Professores');
+                notify("Excluído permanentemente!");
+            },
+
+            async addAluno() {
+                const nome = document.getElementById('a-nome').value;
+                const email = document.getElementById('a-email').value;
+                const matricula = Math.floor(Math.random() * 900000) + 100000;
+
+                if(!nome || !email) { notify("Preencha nome e e-mail", "erro"); return; }
+
+                const { data, error } = await supabase.from('alunos').insert([{ nome, email, senha: '123', matricula }]).select();
+                
+                if(error) { notify("Erro ao salvar. Verifique a tabela no Supabase.", "erro"); console.error(error); return; }
+                
+                db.alunos.push(data[0]);
+                carregarTela('sec_alunos', 'Gestão de Alunos');
+                notify("Aluno salvo na nuvem!");
+            },
+
+            async excluirAluno(id) {
+                if(!confirm("Tem certeza que deseja excluir da nuvem?")) return;
+                const { error } = await supabase.from('alunos').delete().eq('id', id);
+                
+                if(error) { notify("Erro ao excluir", "erro"); return; }
+                
+                db.alunos = db.alunos.filter(a => a.id !== id);
+                carregarTela('sec_alunos', 'Gestão de Alunos');
+                notify("Excluído permanentemente!");
+            }
+        };
+
+        // Inicia
+        window.onload = () => { loadDB(); };
+    </script>
+</body>
+</html>
